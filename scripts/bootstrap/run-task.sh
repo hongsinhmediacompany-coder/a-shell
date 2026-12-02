@@ -4,11 +4,12 @@
 #   run-task demo
 #   run-task json-demo
 #   run-task health
+#   run-task wasm-list
 #   run-task sh 'echo hello'
 # Optional: end with x-callback into another Shortcut when RUN_CALLBACK=1
 #   RUN_CALLBACK=1 CALLBACK_SHORTCUT=NotifyDone run-task demo
 
-set -eu
+set -u
 
 task=${1:-demo}
 if [ "$#" -gt 0 ]; then
@@ -16,7 +17,7 @@ if [ "$#" -gt 0 ]; then
 fi
 
 emit_json() {
-  # Prefer yq/python for JSON; fall back to hand-built string
+  # Prefer python for JSON; fall back to hand-built string
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$@" <<'PY'
 import json, sys
@@ -32,10 +33,19 @@ case "$task" in
     printf '%s\n' "a-Shell bootstrap demo OK"
     ;;
   json-demo|echo-json)
+    # Capture stdout only; discard stderr; emit the last line that starts with '{'
+    out=""
     if [ -x "$HOME/bin/echo-json-demo.py" ] || [ -f "$HOME/bin/echo-json-demo.py" ]; then
-      python3 "$HOME/bin/echo-json-demo.py" "$@"
+      out=$(python3 "$HOME/bin/echo-json-demo.py" "$@" 2>/dev/null) || out=""
     else
-      emit_json '{"ok":true,"task":"json-demo","source":"run-task"}'
+      out=$(emit_json '{"ok":true,"task":"json-demo","source":"run-task"}' 2>/dev/null) || out=""
+    fi
+    line=$(printf '%s\n' "$out" | grep '^{' | tail -n 1)
+    if [ -n "$line" ]; then
+      printf '%s\n' "$line"
+    else
+      printf '%s\n' '{"ok":false,"error":"no json line from echo-json-demo"}'
+      exit 1
     fi
     ;;
   health)
@@ -45,6 +55,18 @@ case "$task" in
       sh "$HOME/bin/healthcheck.sh"
     else
       printf '%s\n' '{"ok":false,"error":"healthcheck missing; run setup.sh"}'
+      exit 1
+    fi
+    ;;
+  wasm-list)
+    if command -v install-wasm >/dev/null 2>&1; then
+      install-wasm list
+    elif [ -f "$HOME/bin/install-wasm.sh" ]; then
+      sh "$HOME/bin/install-wasm.sh" list
+    elif [ -f "$HOME/bin/install-wasm" ]; then
+      sh "$HOME/bin/install-wasm" list
+    else
+      printf '%s\n' '{"ok":false,"error":"install-wasm missing; run setup.sh"}'
       exit 1
     fi
     ;;
@@ -73,7 +95,7 @@ case "$task" in
     ;;
   *)
     printf '%s\n' "unknown task: $task" >&2
-    printf '%s\n' "usage: run-task demo|json-demo|health|clipboard|sh <cmd>" >&2
+    printf '%s\n' "usage: run-task demo|json-demo|health|wasm-list|clipboard|sh <cmd>" >&2
     exit 2
     ;;
 esac

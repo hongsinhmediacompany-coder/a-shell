@@ -2,6 +2,8 @@
 
 Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`pip`, `.profile`, Shortcuts stdout contract, healthcheck + one-shot `setup.sh`.
 
+**Version:** 1.1.0 (device-hardened)
+
 **References (priority):**
 
 - [holzschu/a-shell](https://github.com/holzschu/a-shell) / this fork  
@@ -19,8 +21,25 @@ Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`
 | `packages.conf` | Default `pkg` + `pip` lists (verified against upstream `list`) |
 | `healthcheck.sh` | Phase 5 readiness probe |
 | `run-task.sh` | Phase 4 Shortcut entrypoint |
-| `echo-json-demo.py` | Clean JSON stdout demo |
+| `echo-json-demo.py` | Clean single-line JSON stdout demo |
+| `install-wasm.sh` | Install / list / remove WASI `.wasm` into `~/bin` |
 | `templates/profile` | `.profile` fragment |
+
+### v1.1 device fixes
+
+| Issue on real a-Shell | Fix |
+| --- | --- |
+| `set -e` aborts on probe misses / ash quirks | `set -u` only in setup + healthcheck |
+| `[ -d ] && assign` under `set -e` | `if` / `fi` for Documents HOME remap |
+| `pip` not always a binary | Accept `python3 -m pip` |
+| `curl -I` / HEAD flaky | `curl -fsS -o /dev/null` GET |
+| `showmarks` prints `~name: /path` | Match `~workspace:` (not bare `workspace`) |
+| Re-running setup duplicates profile / reinstalls pkgs | Idempotent: skip `~/.pkg` hits; replace block only with `SETUP_FORCE=1` |
+| `dirname --` / `find -exec` gaps on ash | `${0%/*}` + for-loop `chmod` |
+| Shortcuts capture platform noise | `echo-json-demo` one JSON line; `json-demo` takes last `{…` line, stderr discarded |
+| WASI binaries awkward to manage | `install-wasm` helper + `run-task wasm-list` |
+
+Env knobs: `SETUP_FORCE=1`, `SETUP_OPTIONAL=1`, `SETUP_SKIP_PACKAGES=1`.
 
 ---
 
@@ -53,14 +72,20 @@ sh setup.sh
 
 # Gói lớn tùy chọn (llvm / texlive / jupyter):
 SETUP_OPTIONAL=1 sh setup.sh
+
+# Chỉ helpers / profile (không pkg/pip):
+SETUP_SKIP_PACKAGES=1 sh setup.sh
+
+# Thay block ASHELL_BOOTSTRAP đã có:
+SETUP_FORCE=1 sh setup.sh
 ```
 
 `setup.sh` sẽ:
 
 - `mkdir -p ~/bin ~/workspace ~/shortcuts`
-- `pkg install` các gói trong `packages.conf` **nếu có trên server list**
+- `pkg install` các gói trong `packages.conf` **nếu có trên server list** (bỏ qua nếu đã có trong `~/.pkg`)
 - `python3 -m pip install -U …` (pure Python / wheel sẵn có)
-- Cài `healthcheck`, `run-task`, `echo-json-demo.py` vào `~/bin`
+- Cài `healthcheck`, `run-task`, `echo-json-demo.py`, `install-wasm` vào `~/bin`
 
 ### Gói thực tế (không bịa tên)
 
@@ -75,7 +100,16 @@ Upstream `a-Shell-commands` **có** (trích): `yq`, `json2csv`, `git`, `rg`, `zi
 | `youtube-dl` | `pip install yt-dlp` |
 | `ffmpeg` | đã có trong **full** a-Shell (native) |
 
-WASM tùy chỉnh: biên dịch WASI → chép vào `~/Documents/bin/mytool.wasm` → gọi `mytool` (PATH).
+### WASM (`install-wasm`)
+
+```sh
+install-wasm install ./mytool.wasm
+install-wasm list
+install-wasm remove mytool.wasm
+# hoặc: run-task wasm-list
+```
+
+a-Shell chạy `~/bin/*.wasm` qua WASI host khi gọi basename trên PATH.
 
 ---
 
@@ -85,7 +119,7 @@ WASM tùy chỉnh: biên dịch WASI → chép vào `~/Documents/bin/mytool.wasm
 
 - `PATH="$HOME/bin:$PATH"`
 - nạp `~/.secrets.env` nếu có
-- `jump workspace` khi bookmark `workspace` tồn tại
+- `jump workspace` khi `showmarks` có dòng `~workspace:`
 
 ```sh
 cp ~/Documents/.secrets.env.example ~/Documents/.secrets.env
@@ -106,6 +140,7 @@ Mở cửa sổ a-Shell mới để nạp `.profile`, hoặc: `. ~/.profile`
 | Smoke | `run-task demo` |
 | JSON cho biến đầu ra Shortcut | `run-task json-demo` |
 | Health | `run-task health` |
+| WASM list | `run-task wasm-list` |
 | Arbitrary | `run-task sh 'python3 -c "print(1)"'` |
 | Clipboard | `run-task clipboard 'text…'` hoặc pipe |
 
@@ -120,7 +155,7 @@ RUN_CALLBACK=1 CALLBACK_SHORTCUT=TenShortcut run-task demo
 
 **Output contract**
 
-1. In sạch ra **stdout** (JSON/`print`) → Shortcut hứng output.  
+1. In sạch **một dòng JSON** ra **stdout** → Shortcut hứng output (`json-demo` bỏ stderr, lấy dòng `{…` cuối).  
 2. Dữ liệu lớn → `pbcopy` hoặc ghi file trong thư mục đã `pickFolder`.  
 3. Bước tiếp → `shortcuts://x-callback-url/...`.
 
@@ -146,18 +181,19 @@ curl -fsSL https://raw.githubusercontent.com/hongsinhmediacompany-coder/a-shell/
 cd ~/Documents/bootstrap && sh setup.sh
 ```
 
-`curl | sh` chỉ với `setup.sh` vẫn chạy được (defaults nhúng + healthcheck tối thiểu); **nên copy cả thư mục** để có `packages.conf` / `run-task` / demo Python đầy đủ.
+`curl | sh` chỉ với `setup.sh` vẫn chạy được (defaults nhúng + healthcheck / install-wasm tối thiểu); **nên copy cả thư mục** để có `packages.conf` / `run-task` / demo Python đầy đủ.
 
 ---
 
 ## Checklist nhanh
 
 1. [ ] Full a-Shell đã cài  
-2. [ ] `pickFolder` + bookmark `workspace`  
+2. [ ] `pickFolder` + bookmark `workspace` (`showmarks` → `~workspace: …`)  
 3. [ ] Local Network + Shortcuts Execute Command  
 4. [ ] `sh setup.sh` → `healthcheck` → `READY`  
-5. [ ] Shortcut chạy `run-task json-demo` nhận JSON  
-6. [ ] (Tuỳ chọn) Windows relay — `scripts/windows-relay`  
+5. [ ] Shortcut chạy `run-task json-demo` nhận **một** dòng JSON  
+6. [ ] (Tuỳ chọn) `install-wasm` / `run-task wasm-list`  
+7. [ ] (Tuỳ chọn) Windows relay — `scripts/windows-relay`  
 
 ## Giới hạn trung thực
 

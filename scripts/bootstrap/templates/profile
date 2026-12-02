@@ -11,8 +11,9 @@ if [ -f "$HOME/.secrets.env" ]; then
   . "$HOME/.secrets.env"
 fi
 
+# showmarks lines look like: ~workspace: /path
 if command -v showmarks >/dev/null 2>&1; then
-  if showmarks 2>/dev/null | grep -q '^workspace$'; then
+  if showmarks 2>/dev/null | grep -q '~workspace:'; then
     jump workspace >/dev/null 2>&1 || true
   fi
 fi

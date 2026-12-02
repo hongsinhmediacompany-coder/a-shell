@@ -3,16 +3,20 @@
 # Run inside full a-Shell (not mini), with network access:
 #   sh setup.sh
 #   SETUP_OPTIONAL=1 sh setup.sh
+#   SETUP_SKIP_PACKAGES=1 sh setup.sh
+#   SETUP_FORCE=1 sh setup.sh
 #   curl -fsSL <raw-url>/scripts/bootstrap/setup.sh | sh
 #
 # References:
 #   https://github.com/holzschu/a-shell
 #   https://github.com/holzschu/a-Shell-commands
 #   https://github.com/holzschu/ios_system
+#
+# Note: set -u only (not -e). Device ash probes and optional installs must not abort the run.
 
-set -eu
+set -u
 
-BOOTSTRAP_VERSION=1.0.0
+BOOTSTRAP_VERSION=1.1.0
 DOCS="${HOME:-$HOME}"
 # a-Shell remaps HOME → Documents; also accept explicit Documents.
 case "$DOCS" in
@@ -27,7 +31,12 @@ PROFILE="$DOCS/.profile"
 SECRETS="$DOCS/.secrets.env"
 PKG_MARK="$DOCS/.pkg"
 BOOTSTRAP_DIR="$DOCS/.ashell-bootstrap"
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0" 2>/dev/null)" 2>/dev/null && pwd) || SCRIPT_DIR=""
+# ash-safe SCRIPT_DIR (avoid dirname -- which some ash builds lack)
+SCRIPT_DIR=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd) || SCRIPT_DIR=""
+case "$0" in
+  */*) : ;;
+  *) SCRIPT_DIR=$(pwd) ;;
+esac
 
 log() { printf '%s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
@@ -61,16 +70,25 @@ install_dirs() {
   log "dirs: workspace= $DOCS/workspace (use pickFolder → iCloud/On My iPhone/a-Shell-Workspace and bookmark it)"
 }
 
+# Replace existing ASHELL_BOOTSTRAP block when SETUP_FORCE=1; otherwise skip if present.
 write_profile() {
-  if [ -f "$PROFILE" ] && [ "${SETUP_FORCE:-0}" != 1 ]; then
-    if grep -q 'ASHELL_BOOTSTRAP' "$PROFILE" 2>/dev/null; then
-      log ".profile already bootstrapped (set SETUP_FORCE=1 to rewrite block)"
+  if [ -f "$PROFILE" ] && grep -q 'ASHELL_BOOTSTRAP' "$PROFILE" 2>/dev/null; then
+    if [ "${SETUP_FORCE:-0}" != 1 ]; then
+      log ".profile already bootstrapped (set SETUP_FORCE=1 to replace block)"
       return
     fi
-    log "appending bootstrap block to existing .profile"
+    log "SETUP_FORCE=1: replacing ASHELL_BOOTSTRAP block in $PROFILE"
+    tmp="$PROFILE.setup.$$"
+    # Drop previous bootstrap block (begin…end inclusive)
+    awk '
+      /ASHELL_BOOTSTRAP begin/ {skip=1; next}
+      /ASHELL_BOOTSTRAP end/ {skip=0; next}
+      !skip {print}
+    ' "$PROFILE" > "$tmp" 2>/dev/null || cp "$PROFILE" "$tmp"
+    mv "$tmp" "$PROFILE"
   else
-    log "writing $PROFILE"
-    : > "$PROFILE"
+    log "writing bootstrap block to $PROFILE"
+    touch "$PROFILE" 2>/dev/null || : > "$PROFILE"
   fi
 
   cat >> "$PROFILE" <<'EOF'
@@ -86,8 +104,9 @@ if [ -f "$HOME/.secrets.env" ]; then
   . "$HOME/.secrets.env"
 fi
 # Prefer bookmarked workspace when present (after: pickFolder → bookmark workspace)
+# showmarks lines look like: ~workspace: /path
 if command -v showmarks >/dev/null 2>&1; then
-  if showmarks 2>/dev/null | grep -q '^workspace$'; then
+  if showmarks 2>/dev/null | grep -q '~workspace:'; then
     # jump is interactive-safe; ignore failure in non-interactive Shortcut runs
     jump workspace >/dev/null 2>&1 || true
   fi
@@ -112,7 +131,7 @@ EOF
 
 install_helper_scripts() {
   root=$(detect_root)
-  for name in healthcheck.sh run-task.sh echo-json-demo.py; do
+  for name in healthcheck.sh run-task.sh echo-json-demo.py install-wasm.sh; do
     src=""
     if [ -n "$root" ] && [ -f "$root/$name" ]; then
       src="$root/$name"
@@ -126,8 +145,8 @@ install_helper_scripts() {
       case "$name" in
         healthcheck.sh) cp "$BIN_DIR/$name" "$BIN_DIR/healthcheck"; chmod +x "$BIN_DIR/healthcheck" 2>/dev/null || true ;;
         run-task.sh) cp "$BIN_DIR/$name" "$BIN_DIR/run-task"; chmod +x "$BIN_DIR/run-task" 2>/dev/null || true ;;
+        install-wasm.sh) cp "$BIN_DIR/$name" "$BIN_DIR/install-wasm"; chmod +x "$BIN_DIR/install-wasm" 2>/dev/null || true ;;
         echo-json-demo.py)
-          # shebang runner
           chmod +x "$BIN_DIR/$name" 2>/dev/null || true
           ;;
       esac
@@ -139,21 +158,21 @@ install_helper_scripts() {
   if [ ! -f "$BIN_DIR/healthcheck" ]; then
     cat > "$BIN_DIR/healthcheck" <<'EOF'
 #!/bin/sh
-set -eu
+set -u
 fail=0
 check() {
   if command -v "$1" >/dev/null 2>&1; then echo "OK  $1"; else echo "MISS $1"; fail=1; fi
 }
 echo "a-Shell healthcheck"
 check python3
-check pip
+if command -v pip >/dev/null 2>&1 || python3 -m pip --version >/dev/null 2>&1; then echo "OK  pip"; else echo "MISS pip"; fail=1; fi
 check pkg
 check curl
-check clang || true
-check yq || true
-check ffmpeg || true
-[ -d "$HOME/bin" ] && echo "OK  ~/bin" || { echo "MISS ~/bin"; fail=1; }
-[ -f "$HOME/.profile" ] && echo "OK  ~/.profile" || echo "MISS ~/.profile"
+command -v clang >/dev/null 2>&1 && echo "OK  clang" || echo "MISS clang"
+command -v yq >/dev/null 2>&1 && echo "OK  yq" || true
+command -v ffmpeg >/dev/null 2>&1 && echo "OK  ffmpeg" || true
+if [ -d "$HOME/bin" ]; then echo "OK  ~/bin"; else echo "MISS ~/bin"; fail=1; fi
+if [ -f "$HOME/.profile" ]; then echo "OK  ~/.profile"; else echo "MISS ~/.profile"; fi
 if command -v showmarks >/dev/null 2>&1; then
   echo "--- bookmarks ---"
   showmarks 2>/dev/null || true
@@ -164,12 +183,42 @@ fi
 echo "--- write test ---"
 tmp="$HOME/tmp/healthcheck.$$"
 mkdir -p "$HOME/tmp"
-echo ok > "$tmp" && rm -f "$tmp" && echo "OK  write ~/tmp" || { echo "MISS write"; fail=1; }
+if echo ok > "$tmp"; then rm -f "$tmp"; echo "OK  write ~/tmp"; else echo "MISS write"; fail=1; fi
 echo "--- network ---"
-if curl -fsSIL https://example.com >/dev/null 2>&1; then echo "OK  network"; else echo "MISS network"; fail=1; fi
+if curl -fsS -o /dev/null https://example.com 2>/dev/null; then echo "OK  network"; else echo "MISS network"; fail=1; fi
 exit "$fail"
 EOF
     chmod +x "$BIN_DIR/healthcheck" 2>/dev/null || true
+  fi
+
+  # Minimal install-wasm if source tree not present
+  if [ ! -f "$BIN_DIR/install-wasm" ] && [ ! -f "$BIN_DIR/install-wasm.sh" ]; then
+    cat > "$BIN_DIR/install-wasm" <<'EOF'
+#!/bin/sh
+set -u
+BIN="${HOME}/bin"
+mkdir -p "$BIN"
+cmd=${1:-list}
+case "$cmd" in
+  list) ls -1 "$BIN"/*.wasm 2>/dev/null || true ;;
+  install)
+    src=${2:-}
+    [ -n "$src" ] && [ -f "$src" ] || { echo "usage: install-wasm install <file.wasm> [name]"; exit 2; }
+    name=${3:-$(basename "$src")}
+    case "$name" in *.wasm) ;; *) name="${name}.wasm" ;; esac
+    cp "$src" "$BIN/$name" && chmod +x "$BIN/$name" && echo "installed $BIN/$name"
+    ;;
+  remove)
+    name=${2:-}
+    [ -n "$name" ] || { echo "usage: install-wasm remove <name.wasm>"; exit 2; }
+    case "$name" in *.wasm) ;; *) name="${name}.wasm" ;; esac
+    rm -f "$BIN/$name" && echo "removed $BIN/$name"
+    ;;
+  *) echo "usage: install-wasm list|install|remove"; exit 2 ;;
+esac
+EOF
+    chmod +x "$BIN_DIR/install-wasm" 2>/dev/null || true
+    log "installed minimal helper: $BIN_DIR/install-wasm"
   fi
 }
 
@@ -186,11 +235,29 @@ load_packages_conf() {
   fi
 }
 
+pkg_already_installed() {
+  name=$1
+  # a-Shell records installed packages under ~/.pkg (often ~/.pkg/<name> or a list file)
+  if [ -d "$PKG_MARK" ]; then
+    if [ -e "$PKG_MARK/$name" ] || [ -e "$PKG_MARK/${name}.pkg" ]; then
+      return 0
+    fi
+  fi
+  if [ -f "$PKG_MARK" ] && grep -qx "$name" "$PKG_MARK" 2>/dev/null; then
+    return 0
+  fi
+  # Fallback: command already on PATH with same name
+  if command -v "$name" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
 pkg_available() {
   name=$1
   # Prefer live list from upstream (same host pkg uses); fall back to pkg search.
   list_url="${PKG_SERVER:-https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/}list"
-  if curl -fsSL --max-time 30 "$list_url" 2>/dev/null | grep -E "^${name}$" >/dev/null 2>&1; then
+  if curl -fsS --max-time 30 "$list_url" 2>/dev/null | grep -E "^${name}$" >/dev/null 2>&1; then
     return 0
   fi
   pkg search "$name" 2>/dev/null | grep -E "^${name}$" >/dev/null 2>&1
@@ -206,6 +273,10 @@ install_pkg_list() {
       \#*|'') continue ;;
     esac
     name=$raw
+    if pkg_already_installed "$name"; then
+      log "pkg skip (already present): $name"
+      continue
+    fi
     if pkg_available "$name"; then
       log "pkg install $name"
       pkg install "$name" || warn "pkg install failed: $name"
@@ -234,8 +305,14 @@ install_pip_list() {
 chmod_bin() {
   log "=== chmod ~/bin ==="
   if [ -d "$BIN_DIR" ]; then
-    find "$BIN_DIR" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.wasm' \) -exec chmod +x {} \; 2>/dev/null || true
-    find "$BIN_DIR" -type f ! -name '*.json' ! -name '*.md' ! -name '.*' -exec chmod +x {} \; 2>/dev/null || true
+    # Prefer a portable for-loop (find -exec is flaky / missing flags on some ash builds)
+    for f in "$BIN_DIR"/*; do
+      [ -e "$f" ] || continue
+      case "$f" in
+        *.json|*.md|*.txt|*.example) continue ;;
+      esac
+      chmod +x "$f" 2>/dev/null || true
+    done
   fi
 }
 
@@ -272,11 +349,17 @@ main() {
   write_profile
   write_secrets_example
   install_helper_scripts
-  install_pkg_list "$PKG_PACKAGES" "default"
-  if [ "${SETUP_OPTIONAL:-0}" = 1 ]; then
-    install_pkg_list "$PKG_OPTIONAL" "optional"
+
+  if [ "${SETUP_SKIP_PACKAGES:-0}" = 1 ]; then
+    log "SETUP_SKIP_PACKAGES=1 — skipping pkg/pip installs"
+  else
+    install_pkg_list "$PKG_PACKAGES" "default"
+    if [ "${SETUP_OPTIONAL:-0}" = 1 ]; then
+      install_pkg_list "$PKG_OPTIONAL" "optional"
+    fi
+    install_pip_list
   fi
-  install_pip_list
+
   chmod_bin
   phase1_hints
 
@@ -285,6 +368,7 @@ main() {
   log "2) Complete pickFolder / bookmark workspace (Phase 1)"
   log "3) Run:  healthcheck"
   log "4) Shortcuts: Execute Command → e.g.  run-task demo"
+  log "5) WASM helpers: install-wasm list | install-wasm install ./tool.wasm"
   printf '%s\n' "$BOOTSTRAP_VERSION" > "$BOOTSTRAP_DIR/version"
   log "done."
 }

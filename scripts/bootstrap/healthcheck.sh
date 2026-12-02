@@ -2,8 +2,9 @@
 # Phase 5 — readiness checks for a-Shell automation.
 # Usage: healthcheck   OR   sh ~/bin/healthcheck.sh
 # Exit 0 = ready; non-zero = missing pieces.
+# Note: use set -u only (not -e). ash/a-Shell probes must keep going after misses.
 
-set -eu
+set -u
 
 fail=0
 ok() { printf 'OK   %s\n' "$*"; }
@@ -13,14 +14,30 @@ info() { printf 'INFO %s\n' "$*"; }
 HOME_DIR="${HOME:-.}"
 case "$HOME_DIR" in
   */Documents) : ;;
-  *) [ -d "$HOME_DIR/Documents" ] && HOME_DIR="$HOME_DIR/Documents" ;;
+  *)
+    if [ -d "$HOME_DIR/Documents" ]; then
+      HOME_DIR="$HOME_DIR/Documents"
+    fi
+    ;;
 esac
 
 printf '=== a-Shell healthcheck ===\n'
 printf 'HOME=%s\n' "$HOME_DIR"
 
 # Core interpreters / package managers
-for c in python3 pip pkg curl; do
+if command -v python3 >/dev/null 2>&1; then
+  ok "python3"
+else
+  miss "python3"
+fi
+
+if command -v pip >/dev/null 2>&1 || python3 -m pip --version >/dev/null 2>&1; then
+  ok "pip (pip or python3 -m pip)"
+else
+  miss "pip"
+fi
+
+for c in pkg curl; do
   if command -v "$c" >/dev/null 2>&1; then ok "$c"; else miss "$c"; fi
 done
 
@@ -34,23 +51,31 @@ for c in yq sqlite3 git; do
 done
 
 # Layout
-[ -d "$HOME_DIR/bin" ] && ok "~/bin" || miss "~/bin (run setup.sh)"
-[ -f "$HOME_DIR/.profile" ] && ok "~/.profile" || miss "~/.profile (run setup.sh)"
+if [ -d "$HOME_DIR/bin" ]; then ok "~/bin"; else miss "~/bin (run setup.sh)"; fi
+if [ -f "$HOME_DIR/.profile" ]; then ok "~/.profile"; else miss "~/.profile (run setup.sh)"; fi
 if [ -f "$HOME_DIR/.profile" ] && grep -q 'ASHELL_BOOTSTRAP' "$HOME_DIR/.profile" 2>/dev/null; then
   ok ".profile bootstrap block"
 else
   info ".profile missing ASHELL_BOOTSTRAP block"
 fi
-[ -f "$HOME_DIR/.secrets.env.example" ] && ok ".secrets.env.example" || info "no .secrets.env.example"
-[ -f "$HOME_DIR/.secrets.env" ] && ok ".secrets.env present" || info ".secrets.env not created yet (optional)"
+if [ -f "$HOME_DIR/.secrets.env.example" ]; then ok ".secrets.env.example"; else info "no .secrets.env.example"; fi
+if [ -f "$HOME_DIR/.secrets.env" ]; then ok ".secrets.env present"; else info ".secrets.env not created yet (optional)"; fi
+
+# Helpers
+if [ -x "$HOME_DIR/bin/install-wasm" ] || [ -f "$HOME_DIR/bin/install-wasm.sh" ] || command -v install-wasm >/dev/null 2>&1; then
+  ok "install-wasm helper"
+else
+  info "install-wasm helper missing (re-run setup.sh)"
+fi
 
 # Bookmarks / pickFolder workspace
+# showmarks format on device: ~name: /path
 if command -v showmarks >/dev/null 2>&1; then
   ok "showmarks"
   marks=$(showmarks 2>/dev/null || true)
   if [ -n "$marks" ]; then
     printf '%s\n' "$marks" | while IFS= read -r line; do info "bookmark: $line"; done
-    if printf '%s\n' "$marks" | grep -qi 'workspace\|iCloud\|a-Shell-Workspace'; then
+    if printf '%s\n' "$marks" | grep -qiE '~workspace:|workspace|iCloud|a-Shell-Workspace'; then
       ok "workspace-related bookmark found"
     else
       info "no bookmark named workspace yet — run pickFolder then bookmark / renamemark"
@@ -72,15 +97,15 @@ else
   miss "write ~/tmp"
 fi
 
-# Network
-if curl -fsSIL --max-time 15 https://example.com >/dev/null 2>&1; then
+# Network — GET body discarded (HEAD/-I is unreliable on some a-Shell curl builds)
+if curl -fsS -o /dev/null --max-time 15 https://example.com 2>/dev/null; then
   ok "network (https://example.com)"
 else
   miss "network"
 fi
 
 # pkg server reachability
-if curl -fsSL --max-time 20 https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/list >/dev/null 2>&1; then
+if curl -fsS -o /dev/null --max-time 20 https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/list 2>/dev/null; then
   ok "pkg server (a-Shell-commands list)"
 else
   miss "pkg server unreachable"
