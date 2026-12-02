@@ -13,6 +13,8 @@ Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`
 
 > Cloud/CI cannot install the iOS app. Run these steps **on the iPhone/iPad**.
 
+**iPhone install alternatives:** [`CAI-DAT-IPHONE.md`](CAI-DAT-IPHONE.md) (Safari ZIP / Shortcuts / USB / AirDrop) and the single-file kit [`ashell-bootstrap-kit.zip`](ashell-bootstrap-kit.zip).
+
 ## Files
 
 | File | Role |
