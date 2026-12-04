@@ -16,7 +16,7 @@
 
 set -u
 
-BOOTSTRAP_VERSION=1.2.1
+BOOTSTRAP_VERSION=1.2.2
 DOCS="${HOME:-$HOME}"
 # a-Shell remaps HOME → Documents; also accept explicit Documents.
 case "$DOCS" in
@@ -393,15 +393,22 @@ main() {
   phase1_hints
 
   log "=== next ==="
-  log "Note: \$HOME in a-Shell is already Documents — do not cd ~/Documents/... or assume an extra Documents segment."
-  log "1) Prefer: open a new a-Shell window (loads .profile), OR:  export PATH=\"\$HOME/bin:\$PATH\""
-  log "   Then:  \$HOME/bin/healthcheck   (or:  $BIN_DIR/healthcheck)"
-  log "   Fallbacks:  sh \$HOME/bin/healthcheck.sh   |   sh ./healthcheck.sh"
-  log "   If  . ~/.profile  fails with '.: command not found', skip it — use export PATH or a new window."
+  log "Helpers installed under: $BIN_DIR"
+  log "Concrete one-liner (use this — do not assume \$HOME/bin):  $BIN_DIR/healthcheck"
+  # Some a-Shell sessions leave $HOME at Application/<UUID>, while setup writes Documents/bin.
+  if [ "${HOME:-}/bin" != "$BIN_DIR" ]; then
+    warn "\$HOME/bin (${HOME:-}/bin) != install dir ($BIN_DIR)"
+    warn "ls ~/bin may fail; prefer:  $BIN_DIR/healthcheck"
+    warn "From bootstrap dir:  sh ./healthcheck.sh  |  sh ../bin/healthcheck  |  sh Documents/bin/healthcheck"
+  fi
+  log "1) Prefer absolute path above, OR:  export PATH=\"$BIN_DIR:\$PATH\"  then:  healthcheck"
+  log "   Also OK: open a new a-Shell window (loads .profile) if that session maps PATH to Documents/bin"
+  log "   Fallbacks from kit/bootstrap dir:  sh ./healthcheck.sh"
+  log "   Relatives:  sh ../bin/healthcheck  |  sh Documents/bin/healthcheck  (when cwd is under Documents)"
+  log "   If  . ~/.profile  fails with '.: command not found', skip it — use absolute path / export PATH / new window."
   log "2) Complete pickFolder / bookmark workspace (Phase 1)"
-  log "3) One-liner (works before PATH is refreshed):  $BIN_DIR/healthcheck"
-  log "4) Shortcuts: Execute Command → e.g.  run-task demo"
-  log "5) WASM helpers: install-wasm list | install-wasm install ./tool.wasm"
+  log "3) Shortcuts: Execute Command → e.g.  run-task demo"
+  log "4) WASM helpers: install-wasm list | install-wasm install ./tool.wasm"
   printf '%s\n' "$BOOTSTRAP_VERSION" > "$BOOTSTRAP_DIR/version"
   log "done."
 }
