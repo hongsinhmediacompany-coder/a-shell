@@ -2,7 +2,7 @@
 
 Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`pip`, `.profile`, Shortcuts stdout contract, secrets via env, healthcheck + one-shot `setup.sh`.
 
-**Version:** 1.2.2 (Tier A + PATH / `$HOME` vs Documents/bin device hints)
+**Version:** 1.2.3 (Tier A + cwd-aware healthcheck paths)
 
 **References (priority):**
 
@@ -28,7 +28,7 @@ Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`
 | `install-wasm.sh` | Install / list / remove WASI `.wasm` into `~/bin` |
 | `templates/profile` | `.profile` fragment |
 
-### v1.1–1.2.2 device fixes / Tier A
+### v1.1–1.2.3 device fixes / Tier A
 
 | Issue on real a-Shell | Fix |
 | --- | --- |
@@ -42,9 +42,10 @@ Turn **full a-Shell** into a reproducible automation station: bookmarks, `pkg`/`
 | Shortcuts capture platform noise | `echo-json-demo` one JSON line; `json-demo` takes last `{…` line, stderr discarded |
 | WASI binaries awkward to manage | `install-wasm` helper + `run-task wasm-list` |
 | Secrets example missing Telegram | `TELEGRAM_TOKEN` in `.secrets.env.example`; `run-task secrets-smoke` |
-| `healthcheck: command not found` / `ls ~/bin` → No such file | **Do not assume `$HOME` = Documents.** Setup installs to **Documents/bin** (`$BIN_DIR`). Use the printed absolute path, `sh ./healthcheck.sh`, `sh ../bin/healthcheck`, or `sh Documents/bin/healthcheck` |
+| `healthcheck: command not found` / `ls ~/bin` → No such file | Setup installs to `$HOME/bin` when `$HOME` is Documents (`$BIN_DIR`). Prefer printed absolute path, or from bootstrap dir: `sh ./healthcheck.sh` / `sh ../bin/healthcheck` |
+| `ls Documents/bin` from `[bootstrap]$` fails | Relative `Documents/bin` = `bootstrap/Documents/bin` (wrong). Use `../bin/…` or `cd "$HOME"` first, then `bin/…` / `Documents/bin/…` only from HOME root when HOME ≠ Documents |
+| Incomplete setup (INFO missing ASHELL_BOOTSTRAP / install-wasm) | `SETUP_FORCE=1 sh ./setup.sh` then re-run healthcheck |
 | `. ./.profile` → `.: command not found` | Prefer absolute `$BIN_DIR/healthcheck` / export PATH / new window; do not rely on `source` (not assumed on ash) |
-| Wrong bootstrap `cd` | Kit lives under **Documents**; `$HOME` may be `Application/<UUID>` — prefer cwd / relative `Documents/...` paths from `pwd` |
 
 Env knobs: `SETUP_FORCE=1`, `SETUP_OPTIONAL=1`, `SETUP_SKIP_PACKAGES=1`.
 
@@ -132,39 +133,36 @@ a-Shell chạy `~/bin/*.wasm` qua WASI host khi gọi basename trên PATH.
 - `jump workspace` khi `showmarks` có dòng `~workspace:`
 
 ```sh
-# Secrets / chmod: dùng Documents/… — ls ~/bin có thể fail nếu $HOME ≠ Documents
-cp Documents/.secrets.env.example Documents/.secrets.env
-# sửa token — không commit file này
-chmod +x Documents/bin/*
+# Secrets / chmod dưới HOME khi HOME=Documents (thường đúng trên device):
+cp ~/.secrets.env.example ~/.secrets.env
+chmod +x ~/bin/*
+# Nếu đang ở [bootstrap]$: dùng ../bin hoặc cd "$HOME" trước — đừng Documents/bin từ cwd bootstrap
 ```
 
 ### Nạp PATH sau `setup.sh` (quan trọng trên thiết bị)
 
-**Không giả định `$HOME` = Documents.** Một số session để `$HOME` = `Application/<UUID>` trong khi setup cài vào `Documents/bin` → `ls ~/bin` báo *No such file*.
-
 Cuối `setup.sh` in đường dẫn tuyệt đối (`$BIN_DIR/healthcheck`) và cảnh báo nếu `$HOME/bin` ≠ `$BIN_DIR`.
 
-**Ưu tiên (dùng path setup vừa in):**
+**Trong thư mục bootstrap** (prompt `[bootstrap]$` — cwd = `…/Documents/bootstrap`):
 
 ```sh
-# Thay <BIN_DIR> bằng dòng "Helpers installed under:" / one-liner cuối setup
-sh <BIN_DIR>/healthcheck
-# hoặc:
-export PATH="<BIN_DIR>:$PATH"
-healthcheck
+sh ./healthcheck.sh          # luôn OK nếu kit còn healthcheck.sh
+sh ../bin/healthcheck        # sau khi setup đã copy helpers vào ~/bin
+# SAI từ cwd này:  ls Documents/bin  /  sh Documents/bin/healthcheck
+#   → thành bootstrap/Documents/bin (không tồn tại)
+# Documents/bin/... chỉ đúng sau:  cd "$HOME"  khi $HOME chưa phải Documents
 ```
 
-**Fallback (từ thư mục bootstrap / dưới Documents):**
+**Ưu tiên khác:** absolute path setup vừa in, hoặc `export PATH="$BIN_DIR:$PATH"` rồi `healthcheck`, hoặc cửa sổ a-Shell mới.
+
+**Incomplete setup:** healthcheck INFO *missing ASHELL_BOOTSTRAP* / *install-wasm missing* / no secrets example →:
 
 ```sh
+SETUP_FORCE=1 sh ./setup.sh
 sh ./healthcheck.sh
-sh ../bin/healthcheck
-sh Documents/bin/healthcheck
 ```
 
-Mở cửa sổ a-Shell mới cũng được nếu session đó nạp `.profile` trỏ đúng Documents/bin.
-
-Nếu `. ~/.profile` báo `.: command not found`, **bỏ qua** — dùng absolute `$BIN_DIR` / `Documents/bin` / cửa sổ mới. Không giả định `source` có trên ash a-Shell.
+Nếu `. ~/.profile` báo `.: command not found`, **bỏ qua** — dùng absolute / `./healthcheck.sh` / cửa sổ mới.
 
 ---
 
@@ -202,22 +200,21 @@ RUN_CALLBACK=1 CALLBACK_SHORTCUT=TenShortcut run-task demo
 ## Giai đoạn 5 — Healthcheck & đóng gói
 
 ```sh
-# Ưu tiên: absolute path setup vừa in ($BIN_DIR), thường …/Documents/bin/healthcheck
-# Ví dụ khi cwd nằm trong container app:
-sh Documents/bin/healthcheck
-# Từ thư mục bootstrap (Documents/bootstrap/scripts hoặc kit cwd):
+# Từ [bootstrap]$:
 sh ./healthcheck.sh
 sh ../bin/healthcheck
+# Absolute one-liner cuối setup ($BIN_DIR/healthcheck) cũng OK
 ```
 
 Kỳ vọng dòng cuối: `READY`.
 
-### Troubleshooting — `healthcheck: command not found` / `ls ~/bin` fail
+### Troubleshooting — `healthcheck: command not found` / wrong relative path / incomplete setup
 
-1. **`$HOME` có thể ≠ Documents** (`Application/<UUID>`). Setup cài vào **Documents/bin**. Đừng dùng `~/bin` / `$HOME/bin` nếu `ls ~/bin` fail.  
-2. Chạy one-liner tuyệt đối cuối setup (`…/Documents/bin/healthcheck`), hoặc `sh ./healthcheck.sh` / `sh ../bin/healthcheck` / `sh Documents/bin/healthcheck`.  
-3. `export PATH="…/Documents/bin:$PATH"` (path cụ thể), rồi `healthcheck` — hoặc cửa sổ a-Shell mới.  
-4. Nếu `. ~/.profile` lỗi `.: command not found` → bỏ qua (không dựa vào `source`).
+1. Từ **bootstrap dir**: `sh ./healthcheck.sh` hoặc `sh ../bin/healthcheck` — **không** `Documents/bin/...` (cwd-relative sai).  
+2. `Documents/bin/...` chỉ dùng sau `cd "$HOME"` khi `$HOME` chưa phải Documents. Khi `$HOME` đã là Documents, dùng `~/bin/...` hoặc `../bin/...` từ bootstrap.  
+3. Absolute path cuối setup / `export PATH="$BIN_DIR:$PATH"` / cửa sổ mới.  
+4. INFO missing **ASHELL_BOOTSTRAP** / **install-wasm** / no secrets example → `SETUP_FORCE=1 sh ./setup.sh` rồi healthcheck lại.  
+5. Nếu `. ~/.profile` lỗi `.: command not found` → bỏ qua (không dựa vào `source`).
 
 ### Bootstrap một lệnh trên máy mới
 
@@ -243,7 +240,7 @@ cd ~/bootstrap/scripts && sh setup.sh
 2. [ ] Lệnh: `run-task json-demo` — **Keep Open** tắt.  
 3. [ ] Thêm Show Result / Quick Look để xem stdout.  
 4. [ ] **Pass:** app mở chớp rồi đóng; đúng **một** dòng JSON (`ok`, `task` kiểu `echo-json-demo` / `json-demo`); không lẫn log nền / stderr.  
-5. [ ] **Fail →** `sh Documents/bin/healthcheck` (hoặc absolute `$BIN_DIR` / `sh ./healthcheck.sh`) → `READY`; PATH có `run-task`; thử `run-task demo` / `run-task health`; lệnh nặng dùng In App nếu Extension hạn chế.
+5. [ ] **Fail →** từ bootstrap: `sh ./healthcheck.sh` / `sh ../bin/healthcheck` → `READY` (incomplete → `SETUP_FORCE=1 sh ./setup.sh`); PATH có `run-task`; thử `run-task demo` / `run-task health`.
 
 Map checklist cũ: mục “Shortcut chạy `run-task json-demo` nhận một dòng JSON” → **Giai đoạn 6**.
 
@@ -284,7 +281,7 @@ Giữ queued / tách khỏi checklist đóng Tier A. Chỉ mở khi bạn yêu c
 | 1 | [ ] Full a-Shell đã cài | 1 |
 | 2 | [ ] `pickFolder` + bookmark `workspace` (`showmarks` → `~workspace: …`) | 1 |
 | 3 | [ ] Local Network + Shortcuts Execute Command | 1 |
-| 4 | [ ] `sh setup.sh` → absolute `Documents/bin/healthcheck` (hoặc `sh ./healthcheck.sh`) → `READY` | 2–5 |
+| 4 | [ ] `sh setup.sh` → `sh ./healthcheck.sh` / `sh ../bin/healthcheck` → `READY` | 2–5 |
 | 5 | [ ] Shortcut: `run-task json-demo`, Keep Open off → **một** dòng JSON | **6** |
 | 6 | [ ] `~/.secrets.env` + `run-task secrets-smoke` (presence only) | **7** |
 | 7 | [ ] (Tuỳ chọn) `install-wasm` / `run-task wasm-list` | 2 / 4 |

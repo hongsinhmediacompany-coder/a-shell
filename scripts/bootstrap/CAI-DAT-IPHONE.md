@@ -2,17 +2,15 @@
 
 Cloud/CI **không** cài được app iOS. Các bước dưới đây chạy **trên thiết bị**, trong app **a-Shell đầy đủ**.
 
-**Bootstrap kit:** v1.2.2
+**Bootstrap kit:** v1.2.3
 
-## Lưu ý đường dẫn (`$HOME` ≠ luôn Documents)
+## Lưu ý đường dẫn (cwd + `$HOME`)
 
-`setup.sh` luôn cài helpers vào **Documents/bin** (biến `$BIN_DIR` / `$DOCS`).
+`setup.sh` cài helpers vào `$BIN_DIR` (thường `$HOME/bin` khi `$HOME` = Documents).
 
-Trên một số session a-Shell, `$HOME` là `…/Application/<UUID>/` — **không** phải Documents. Khi đó:
-
-- `ls ~/bin` → *No such file* (đang tìm `Application/…/bin`)
-- Helpers thật sự nằm ở `…/Documents/bin`
-- **Ưu tiên** absolute path setup in ra, hoặc `Documents/bin/…` / relative từ cwd
+- Trong thư mục **bootstrap** (prompt `[bootstrap]$`): dùng `sh ./healthcheck.sh` hoặc `sh ../bin/healthcheck`.
+- **Không** chạy `Documents/bin/...` từ trong bootstrap — path tương đối thành `bootstrap/Documents/bin` (sai). `Documents/bin/...` chỉ đúng sau `cd "$HOME"` khi `$HOME` chưa phải Documents.
+- Một số session để `$HOME` = `Application/<UUID>/` → `ls ~/bin` fail; dùng absolute path setup in ra.
 
 Kit ZIP chứa các file ở **gốc ZIP** (không có thư mục con):
 
@@ -76,36 +74,32 @@ sh setup.sh
 
 ## Sau khi cài
 
-### Healthcheck (đừng dùng `~/bin` nếu `ls ~/bin` fail)
-
-Cuối `setup.sh` in **Helpers installed under:** và one-liner tuyệt đối (`$BIN_DIR/healthcheck`). Dùng đúng path đó.
+### Healthcheck (từ `[bootstrap]$`)
 
 ```sh
-# 1) Absolute path setup vừa in (ví dụ …/Documents/bin/healthcheck)
-#    sh <BIN_DIR>/healthcheck
-
-# 2) Từ thư mục bootstrap / kit:
-sh ./healthcheck.sh
-sh ../bin/healthcheck
-
-# 3) Khi cwd là app container / thấy thư mục Documents:
-sh Documents/bin/healthcheck
-
-# 4) (Tuỳ chọn) export PATH với Documents/bin cụ thể, rồi: healthcheck
-#    hoặc mở cửa sổ a-Shell mới
+sh ./healthcheck.sh          # ưu tiên — chạy được ngay từ kit
+sh ../bin/healthcheck        # sau khi helpers đã vào ~/bin
+# SAI tại cwd bootstrap:  sh Documents/bin/healthcheck
 ```
 
-Kỳ vọng dòng cuối: `READY`.
+Hoặc absolute one-liner cuối setup (`$BIN_DIR/healthcheck`). Kỳ vọng dòng cuối: `READY`.
 
-Nếu setup cảnh báo `$HOME/bin != install dir` — đó là bình thường trên session `$HOME` = Application UUID; bỏ qua `~/bin`.
+### Incomplete setup
+
+Nếu healthcheck báo INFO *missing ASHELL_BOOTSTRAP*, *install-wasm missing*, hoặc không có secrets example:
+
+```sh
+SETUP_FORCE=1 sh ./setup.sh
+sh ./healthcheck.sh
+```
 
 ### Nếu `. ~/.profile` lỗi
 
-Một số session ash báo `.: command not found`. **Bỏ qua** — dùng absolute `$BIN_DIR` / `Documents/bin` / cửa sổ mới. Không giả định `source` có sẵn.
+Một số session ash báo `.: command not found`. **Bỏ qua** — dùng `sh ./healthcheck.sh` / absolute `$BIN_DIR` / cửa sổ mới.
 
 ### Tiếp theo (Tier A)
 
 - **Giai đoạn 6 (Shortcuts):** Execute Command → `run-task json-demo`, **Keep Open** tắt → **pass** = một dòng JSON sạch
-- **Giai đoạn 7 (Secrets):** secrets dưới **Documents** (`Documents/.secrets.env`) → cửa sổ mới / export PATH tới Documents/bin → `run-task secrets-smoke`
+- **Giai đoạn 7 (Secrets):** `cp ~/.secrets.env.example ~/.secrets.env` (khi `$HOME` = Documents) → cửa sổ mới / PATH → `run-task secrets-smoke`
 - **Giai đoạn 8 (Windows Relay):** workstream **tách riêng** — không cần để đóng Tier A
 - Chi tiết: [`README.md`](README.md)

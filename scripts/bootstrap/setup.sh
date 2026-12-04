@@ -16,7 +16,7 @@
 
 set -u
 
-BOOTSTRAP_VERSION=1.2.2
+BOOTSTRAP_VERSION=1.2.3
 DOCS="${HOME:-$HOME}"
 # a-Shell remaps HOME → Documents; also accept explicit Documents.
 case "$DOCS" in
@@ -399,12 +399,12 @@ main() {
   if [ "${HOME:-}/bin" != "$BIN_DIR" ]; then
     warn "\$HOME/bin (${HOME:-}/bin) != install dir ($BIN_DIR)"
     warn "ls ~/bin may fail; prefer:  $BIN_DIR/healthcheck"
-    warn "From bootstrap dir:  sh ./healthcheck.sh  |  sh ../bin/healthcheck  |  sh Documents/bin/healthcheck"
   fi
   log "1) Prefer absolute path above, OR:  export PATH=\"$BIN_DIR:\$PATH\"  then:  healthcheck"
-  log "   Also OK: open a new a-Shell window (loads .profile) if that session maps PATH to Documents/bin"
-  log "   Fallbacks from kit/bootstrap dir:  sh ./healthcheck.sh"
-  log "   Relatives:  sh ../bin/healthcheck  |  sh Documents/bin/healthcheck  (when cwd is under Documents)"
+  log "   From bootstrap dir (prompt [bootstrap]$):  sh ./healthcheck.sh  |  sh ../bin/healthcheck"
+  log "   Do NOT run Documents/bin/... from inside bootstrap — that resolves to bootstrap/Documents/bin."
+  log "   Documents/bin/... is only valid after:  cd \"\$HOME\"  (when \$HOME is Documents)."
+  log "   If healthcheck INFO missing ASHELL_BOOTSTRAP / install-wasm:  SETUP_FORCE=1 sh ./setup.sh  then re-check."
   log "   If  . ~/.profile  fails with '.: command not found', skip it — use absolute path / export PATH / new window."
   log "2) Complete pickFolder / bookmark workspace (Phase 1)"
   log "3) Shortcuts: Execute Command → e.g.  run-task demo"
