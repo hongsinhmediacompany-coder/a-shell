@@ -16,7 +16,7 @@
 
 set -u
 
-BOOTSTRAP_VERSION=1.2.0
+BOOTSTRAP_VERSION=1.2.1
 DOCS="${HOME:-$HOME}"
 # a-Shell remaps HOME → Documents; also accept explicit Documents.
 case "$DOCS" in
@@ -318,6 +318,31 @@ chmod_bin() {
   fi
 }
 
+# Confirm PATH helpers landed; warn (do not abort) if a name is missing.
+verify_helpers() {
+  log "=== verify helpers in $BIN_DIR ==="
+  missing=0
+  for name in healthcheck healthcheck.sh run-task run-task.sh install-wasm; do
+    if [ -f "$BIN_DIR/$name" ]; then
+      log "OK  $BIN_DIR/$name"
+    else
+      warn "missing helper: $BIN_DIR/$name"
+      missing=1
+    fi
+  done
+  for name in echo-json-demo.py secrets-smoke.py; do
+    if [ -f "$BIN_DIR/$name" ]; then
+      log "OK  $BIN_DIR/$name"
+    else
+      warn "missing helper: $BIN_DIR/$name (copy full bootstrap kit, not setup.sh alone)"
+      missing=1
+    fi
+  done
+  if [ "$missing" -eq 0 ]; then
+    log "helpers: all expected files present"
+  fi
+}
+
 phase1_hints() {
   cat <<EOF
 
@@ -364,12 +389,17 @@ main() {
   fi
 
   chmod_bin
+  verify_helpers
   phase1_hints
 
   log "=== next ==="
-  log "1) Open a new a-Shell window (loads .profile) or:  . ~/.profile"
+  log "Note: \$HOME in a-Shell is already Documents — do not cd ~/Documents/... or assume an extra Documents segment."
+  log "1) Prefer: open a new a-Shell window (loads .profile), OR:  export PATH=\"\$HOME/bin:\$PATH\""
+  log "   Then:  \$HOME/bin/healthcheck   (or:  $BIN_DIR/healthcheck)"
+  log "   Fallbacks:  sh \$HOME/bin/healthcheck.sh   |   sh ./healthcheck.sh"
+  log "   If  . ~/.profile  fails with '.: command not found', skip it — use export PATH or a new window."
   log "2) Complete pickFolder / bookmark workspace (Phase 1)"
-  log "3) Run:  healthcheck"
+  log "3) One-liner (works before PATH is refreshed):  $BIN_DIR/healthcheck"
   log "4) Shortcuts: Execute Command → e.g.  run-task demo"
   log "5) WASM helpers: install-wasm list | install-wasm install ./tool.wasm"
   printf '%s\n' "$BOOTSTRAP_VERSION" > "$BOOTSTRAP_DIR/version"
