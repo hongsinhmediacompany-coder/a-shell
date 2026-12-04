@@ -11,8 +11,9 @@
               (start the listener first with Start-HostRelay.ps1)
 
   Shared flags across remote targets: -HostAddress, -Port, -Token, -Cwd, -Raw, -Command.
-  Phone-only: -CertPath, -ClientCert, -ClientKey.
-  HostRun-only: -UseInvokeWebRequest.
+  Phone: -CertPath, -ClientCert, -ClientKey (a-Shell mutualTLS; token still required).
+  HostRun: -UseInvokeWebRequest; optional -UseHttps / -ClientCert / -ClientKey / -CertPath
+  when a TLS terminator fronts the local listener (token still required).
 
   JSON tasks emit one stdout line starting with '{' (stderr discarded for
   json-demo / secrets-smoke), matching scripts/bootstrap/run-task.sh.
@@ -35,7 +36,7 @@
   0 = auto (Phone 8765, HostRun 8767). Explicit values always win.
 
 .PARAMETER CertPath
-  Path to .relay-cert.pem for Phone target.
+  Phone: path to .relay-cert.pem. HostRun+HTTPS: optional curl --cacert.
 
 .PARAMETER Token
   X-Token. Falls back to $env:RELAY_TOKEN; HostRun also tries $env:HOST_RELAY_TOKEN.
@@ -44,16 +45,19 @@
   Optional X-Cwd for Phone / HostRun.
 
 .PARAMETER ClientCert
-  Optional mTLS client cert PEM (Phone).
+  Optional mTLS client cert PEM (Phone, or HostRun with -UseHttps).
 
 .PARAMETER ClientKey
-  Optional mTLS client key PEM (Phone).
+  Optional mTLS client key PEM (Phone, or HostRun with -UseHttps).
 
 .PARAMETER Raw
   For Phone / HostRun: print raw relay JSON instead of formatting.
 
 .PARAMETER UseInvokeWebRequest
-  HostRun: prefer Invoke-WebRequest over curl.exe.
+  HostRun: prefer Invoke-WebRequest over curl.exe (not with client certs).
+
+.PARAMETER UseHttps
+  HostRun: use https:// (TLS terminator / optional HostRelay HTTPS).
 
 .PARAMETER SkipProfile
   Do not auto-load host.profile.ps1 before Local tasks.
@@ -104,6 +108,8 @@ param(
     [switch]$Raw,
 
     [switch]$UseInvokeWebRequest,
+
+    [switch]$UseHttps,
 
     [switch]$SkipProfile
 )
@@ -223,6 +229,10 @@ function Invoke-LocalHostRun {
     if ($Cwd) { $splat.Cwd = $Cwd }
     if ($Raw) { $splat.Raw = $true }
     if ($UseInvokeWebRequest) { $splat.UseInvokeWebRequest = $true }
+    if ($UseHttps) { $splat.UseHttps = $true }
+    if ($CertPath) { $splat.CertPath = $CertPath }
+    if ($ClientCert) { $splat.ClientCert = $ClientCert }
+    if ($ClientKey) { $splat.ClientKey = $ClientKey }
 
     & $hostRunInvoke @splat
     exit $LASTEXITCODE

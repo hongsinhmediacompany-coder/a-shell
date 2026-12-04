@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "bind": "0.0.0.0",
+  "port": 8765,
+  "mutualTLS": true,
+  "token": "REPLACE_WITH_TOKEN_FROM_relay_status_OR_relay_tokens",
+  "_comment": "Example only. Copy fields into Documents/.relay.json (or run Enable-AShellRelayLan.sh --mutual-tls). Place .relay-client-ca.der in Documents before 'relay on'. Keep the token even when mutualTLS is true. Never commit real tokens or certs."
+}

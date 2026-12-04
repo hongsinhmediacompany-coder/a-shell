@@ -14,6 +14,15 @@ This is **not** an interactive SSH session. Each call posts one command line and
 For **local Windows** task names (`demo` / `json-demo` / …), unified `-Target Local|Phone|HostRun`, or a **loopback** `POST /run` listener (`Start-HostRelay.ps1`), see [`../windows-host/README.md`](../windows-host/README.md).  
 For **Linux/server** POSIX `run-task.sh` + `start-host-relay.sh`, see [`../server-host/README.md`](../server-host/README.md).
 
+| File | Role |
+| --- | --- |
+| `Invoke-AShellRelay.ps1` | Windows client (`-ClientCert` / `-ClientKey` for mTLS; token always) |
+| `Enable-AShellRelayLan.sh` | Phone: write Documents `.relay.json` (`--mutual-tls`) |
+| `Enable-MutualTls.ps1` | Windows: enroll client certs + mTLS checklist / optional smoke test |
+| `New-AShellRelayClientCerts.ps1` | OpenSSL client CA + `client.pem` / `client.key` |
+| `relay.json.example` | Token-only LAN example (`mutualTLS: false`) |
+| `relay.mutual-tls.json.example` | Example with `mutualTLS: true` (placeholders only) |
+
 ## Paths on device (`$HOME` / tilde)
 
 On a-Shell, `$HOME` is often **already Documents**; some sessions use `$HOME` = `Application/<UUID>/` instead. Relay files (`.relay.json`, `.relay-cert.pem`) live at the **Documents root**.
@@ -121,21 +130,47 @@ curl.exe --cacert .relay-cert.pem --resolve "relay.local:8765:192.168.1.20" `
 
 Success looks like: `{"stdout":"hello\n","stderr":"","status":0}` (acceptance often uses `-Command 'pwd'` → `~/Documents`).
 
-## 5. Optional mutual TLS
+## 5. Mutual TLS (recommended on shared LAN)
+
+**Token stays required.** `mutualTLS` adds a client certificate check; it does **not** replace `X-Token` / `RELAY_TOKEN`.
+
+One-shot Windows helper (generates certs + prints the phone checklist):
+
+```powershell
+cd C:\Users\Admin\Desktop\a-shell\scripts\windows-relay
+.\Enable-MutualTls.ps1 -OutputDir C:\ashell-relay
+# after phone steps + RELAY_TOKEN set:
+.\Enable-MutualTls.ps1 -OutputDir C:\ashell-relay -HostAddress 192.168.1.20 -SmokeTest -SkipGenerate
+```
+
+Or step by step:
 
 ```powershell
 .\New-AShellRelayClientCerts.ps1 -OutputDir C:\ashell-relay
 ```
 
-1. Copy `.relay-client-ca.der` into a-Shell Documents.
-2. Set `"mutualTLS": true` in `.relay.json` (or re-run `sh Enable-AShellRelayLan.sh --mutual-tls`).
-3. `relay on` (interactive)
-4. Call the client with certs:
+1. Copy `.relay-client-ca.der` into a-Shell Documents (rename around Files.app if needed).
+2. Set `"mutualTLS": true` in `.relay.json` — use `relay.mutual-tls.json.example` as a template, or:
+   `sh Enable-AShellRelayLan.sh --mutual-tls`
+3. Interactive: `relay on` then `relay status` (confirm `mutualTLS=true`; note IP + **token**).
+4. Call the client with **both** certs and token:
 
 ```powershell
+$env:RELAY_TOKEN = "<token>"   # still required
 .\Invoke-AShellRelay.ps1 -HostAddress 192.168.1.20 -Command "pwd" `
-  -ClientCert .\client.pem -ClientKey .\client.key
+  -ClientCert C:\ashell-relay\client.pem -ClientKey C:\ashell-relay\client.key
 ```
+
+Unified CLI (same flags):
+
+```powershell
+.\..\windows-host\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.1.20 demo `
+  -ClientCert C:\ashell-relay\client.pem -ClientKey C:\ashell-relay\client.key
+```
+
+**Never commit** `client.pem`, `client.key`, `client-ca.*`, `.relay-client-ca.der`, or real tokens (gitignored under `scripts/windows-relay`). Examples only: `relay.json.example`, `relay.mutual-tls.json.example`.
+
+Optional Windows HostRelay TLS (loopback HTTP by default): see [`../windows-host/Enable-HostRelayMutualTls.ps1`](../windows-host/Enable-HostRelayMutualTls.ps1).
 
 ## Pitfalls (from device acceptance)
 
@@ -155,6 +190,7 @@ Success looks like: `{"stdout":"hello\n","stderr":"","status":0}` (acceptance of
 - Compound commands: `sh -c 'echo a && echo b'`.
 - Output over 8 MiB per stream → HTTP 413.
 - Anyone on the LAN with the token can run commands when `mutualTLS` is false — use only on trusted networks, then `relay off`.
+- With `mutualTLS` true, both a valid client cert **and** the token are required.
 
 ## Checklist
 
@@ -162,4 +198,5 @@ Success looks like: `{"stdout":"hello\n","stderr":"","status":0}` (acceptance of
 2. [ ] `Enable-AShellRelayLan.sh` wrote Documents/.relay.json; interactive `relay on`  
 3. [ ] `.relay-cert.pem` + token on Windows; `Test-NetConnection` OK  
 4. [ ] `Invoke-AShellRelay.ps1 -HostAddress … -Command "echo hello"` returns `hello`  
-5. [ ] `relay off` when finished  
+5. [ ] (Optional mTLS) `Enable-MutualTls.ps1` → `.relay-client-ca.der` on phone → `--mutual-tls` → Invoke with `-ClientCert`/`-ClientKey` **and** token  
+6. [ ] `relay off` when finished  

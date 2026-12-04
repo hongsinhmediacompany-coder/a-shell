@@ -54,8 +54,10 @@ keyUsage=critical,digitalSignature
 
     Write-Host "Created in $(Get-Location):"
     Write-Host "  .relay-client-ca.der  -> copy to a-Shell Documents, then set mutualTLS true and run relay on"
-    Write-Host "  client.pem / client.key -> keep on Windows; pass to Invoke-AShellRelay.ps1"
+    Write-Host "  client.pem / client.key -> keep on Windows; pass to Invoke-AShellRelay.ps1 -ClientCert/-ClientKey"
     Write-Host "  client-ca.key / client-ca.pem -> keep private on Windows; do not put on the phone"
+    Write-Host "Token (RELAY_TOKEN) is still required with mutualTLS."
+    Write-Host "Do NOT commit these files (gitignored under scripts/windows-relay)."
 }
 finally {
     Pop-Location

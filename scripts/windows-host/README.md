@@ -21,12 +21,13 @@ Linux/server POSIX port: [`../server-host/README.md`](../server-host/README.md).
 | `Invoke-RunTask.ps1` | **Unified CLI** — `-Target Local\|Phone\|HostRun` |
 | `Start-HostRelay.ps1` | Optional local HTTP `POST /run` listener (loopback + token) |
 | `Invoke-HostRun.ps1` | Thin `/run` client (also used by `-Target HostRun`) |
+| `Enable-HostRelayMutualTls.ps1` | Optional TLS/mTLS materials + checklist (keep token) |
 | `Install-HostProfile.ps1` | Optional `$PROFILE` hook + `bin/` |
 | `host.profile.ps1` | PATH + secrets loader (never prints values) |
 | `secrets.env.example` | Placeholder keys only — copy to `secrets.env` |
 | `host.relay.json.example` | Documented listener defaults (no real token) |
 
-**Gitignored (do not commit):** `secrets.env`, `.secrets.env`, `host.relay.token`, `*.pem` / `*.pfx` / `*.p12` under this tree.
+**Gitignored (do not commit):** `secrets.env`, `.secrets.env`, `host.relay.token`, `certs/`, `*.pem` / `*.key` / `*.der` / `*.pfx` / `*.p12` under this tree.
 
 ## Shared flags
 
@@ -38,8 +39,9 @@ Linux/server POSIX port: [`../server-host/README.md`](../server-host/README.md).
 | `-Token` | — | `RELAY_TOKEN` | `HOST_RELAY_TOKEN` then `RELAY_TOKEN` |
 | `-Cwd` | — | X-Cwd | X-Cwd |
 | `-Raw` | — | raw JSON | raw JSON |
-| `-CertPath` / `-ClientCert` / `-ClientKey` | — | yes | — |
-| `-UseInvokeWebRequest` | — | — | yes |
+| `-CertPath` / `-ClientCert` / `-ClientKey` | — | yes (phone mTLS) | optional (`-UseHttps`) |
+| `-UseHttps` | — | — | optional TLS terminator |
+| `-UseInvokeWebRequest` | — | — | yes (not with client certs) |
 | `-SkipProfile` | yes | — | — |
 
 ## Quick start (Local tasks)
@@ -119,6 +121,22 @@ netsh http add urlacl url=http://127.0.0.1:8767/ user=$env:USERNAME
 
 Port **8767** is the host default so it does not collide with phone a-Shell **8765** / mini **8766**.
 
+### Optional HostRelay TLS / mutualTLS
+
+Default remains **HTTP loopback + token**. For shared-LAN hardening, generate client materials and terminate TLS in front of HostRelay (token still required):
+
+```powershell
+.\Enable-HostRelayMutualTls.ps1
+# after HTTPS terminator requires the client cert:
+$env:HOST_RELAY_TOKEN = "dev-only-local"
+.\Invoke-HostRun.ps1 -Command "echo hello" -UseHttps `
+  -ClientCert .\certs\client.pem -ClientKey .\certs\client.key
+.\Invoke-RunTask.ps1 -Target HostRun demo -UseHttps `
+  -ClientCert .\certs\client.pem -ClientKey .\certs\client.key
+```
+
+Phone a-Shell mutualTLS (real device relay): [`../windows-relay/Enable-MutualTls.ps1`](../windows-relay/Enable-MutualTls.ps1) + `-ClientCert`/`-ClientKey` on `Invoke-AShellRelay` / `-Target Phone`.
+
 ## Task contract
 
 | Task | Local stdout | Notes |
@@ -141,6 +159,7 @@ Port **8767** is the host default so it does not collide with phone a-Shell **87
 ## Safety
 
 - Example files use **placeholders only**.
-- Never commit `secrets.env`, tokens, or `.relay-cert.pem` / client keys.
+- Never commit `secrets.env`, tokens, `certs/`, `.relay-cert.pem`, or client keys (`*.pem` / `*.key` / `*.der`).
 - Prefer a private GitHub repo later if publishing host tooling with private config becomes painful; public PRs must keep secrets out.
 - Local `/run` defaults to **loopback + token**; do not enable `-AllowLan` on untrusted networks.
+- mutualTLS (phone or optional HostRelay HTTPS front) **keeps** the token — pass `-ClientCert`/`-ClientKey` in addition.

@@ -80,18 +80,37 @@ fastlane/test_output
 
 Configuration.xcconfig
 
-# Windows host / relay local secrets and certs (never commit real tokens)
+# Windows host / relay local secrets and certs (never commit real tokens/certs)
 scripts/windows-host/secrets.env
 scripts/windows-host/.secrets.env
 scripts/windows-host/host.relay.token
 scripts/windows-host/.host-relay-token
 scripts/windows-host/host.relay.json
 scripts/windows-host/**/*.pem
+scripts/windows-host/**/*.key
+scripts/windows-host/**/*.der
+scripts/windows-host/**/*.csr
+scripts/windows-host/**/*.srl
 scripts/windows-host/**/*.pfx
 scripts/windows-host/**/*.p12
+scripts/windows-host/**/*.ext
+scripts/windows-host/certs/
 scripts/windows-relay/.relay-cert.pem
 scripts/windows-relay/.relay-identity.p12
-scripts/windows-relay/*-key.pem
+scripts/windows-relay/.relay-client-ca.der
+scripts/windows-relay/**/*.pem
+scripts/windows-relay/**/*.key
+scripts/windows-relay/**/*.der
+scripts/windows-relay/**/*.csr
+scripts/windows-relay/**/*.srl
+scripts/windows-relay/**/*.pfx
+scripts/windows-relay/**/*.p12
+scripts/windows-relay/**/*.ext
+scripts/windows-relay/certs/
+scripts/windows-relay/client.pem
+scripts/windows-relay/client.key
+scripts/windows-relay/client-ca.pem
+scripts/windows-relay/client-ca.key
 scripts/windows-relay/client-cert.pem
 scripts/windows-relay/client-key.pem
 

@@ -4,9 +4,12 @@
   "port": 8767,
   "allowLan": false,
   "token": "<set HOST_RELAY_TOKEN or pass -Token; never commit real tokens>",
+  "mutualTLS": "optional — see Enable-HostRelayMutualTls.ps1; default HostRelay is HTTP+token",
   "notes": [
-    "HTTP loopback by default (not HTTPS). Phone relay stays HTTPS+mTLS.",
+    "HTTP loopback by default (not HTTPS). Phone relay stays HTTPS + optional mutualTLS.",
     "LAN requires explicit -AllowLan and usually -BindAddress 0.0.0.0.",
-    "Contract: POST /run, X-Token, optional X-Cwd → JSON {stdout,stderr,status}."
+    "Optional HostRelay TLS: terminate HTTPS (and client certs) in front; keep the token; pass -UseHttps -ClientCert -ClientKey to Invoke-HostRun.",
+    "Contract: POST /run, X-Token, optional X-Cwd → JSON {stdout,stderr,status}.",
+    "Never commit real tokens, *.pem, *.key, *.der, or certs/."
   ]
 }
