@@ -11,7 +11,8 @@ One entrypoint — `Invoke-RunTask.ps1` — with the same task names and shared 
 This is **not** a port of `ios_system`. Local / HostRun use Windows tools; Phone runs real a-Shell/`ios_system` over the LAN relay.
 
 iPhone bootstrap kit: [`../bootstrap/README.md`](../bootstrap/README.md).  
-Remote-only relay docs: [`../windows-relay/README.md`](../windows-relay/README.md).
+Remote-only relay docs: [`../windows-relay/README.md`](../windows-relay/README.md).  
+Linux/server POSIX port: [`../server-host/README.md`](../server-host/README.md).
 
 ## Files
 
