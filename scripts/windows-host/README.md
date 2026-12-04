@@ -1,12 +1,14 @@
-# Windows host run-task (local + phone) + local `/run` listener
+# Windows host unified CLI (Local | Phone | HostRun)
 
-Run the same bootstrap **task names** from a Windows PowerShell terminal:
+One entrypoint — `Invoke-RunTask.ps1` — with the same task names and shared flags:
 
-- **Local** — execute on this PC (host tools + profile/secrets loader)
-- **Phone** — reuse G8 [`../windows-relay/Invoke-AShellRelay.ps1`](../windows-relay/Invoke-AShellRelay.ps1) against iPhone a-Shell
-- **Local `/run`** — optional HTTP listener mirroring phone relay `POST /run` JSON for `curl` / `Invoke-HostRun.ps1`
+| `-Target` | Backend | Default address / port |
+| --- | --- | --- |
+| **Local** (default) | In-process host tools + profile/secrets | — |
+| **Phone** | G8 [`../windows-relay/Invoke-AShellRelay.ps1`](../windows-relay/Invoke-AShellRelay.ps1) | required `-HostAddress`, port **8765** |
+| **HostRun** (alias `Host`) | Local `POST /run` via `Invoke-HostRun.ps1` (start `Start-HostRelay.ps1` first) | `127.0.0.1`, port **8767** |
 
-This is **not** a port of `ios_system`. Local mode uses Windows tools; Phone mode runs real a-Shell/`ios_system` over the LAN relay.
+This is **not** a port of `ios_system`. Local / HostRun use Windows tools; Phone runs real a-Shell/`ios_system` over the LAN relay.
 
 iPhone bootstrap kit: [`../bootstrap/README.md`](../bootstrap/README.md).  
 Remote-only relay docs: [`../windows-relay/README.md`](../windows-relay/README.md).
@@ -15,15 +17,29 @@ Remote-only relay docs: [`../windows-relay/README.md`](../windows-relay/README.m
 
 | File | Role |
 | --- | --- |
-| `Invoke-RunTask.ps1` | Task runner; `-Target Local\|Phone` |
+| `Invoke-RunTask.ps1` | **Unified CLI** — `-Target Local\|Phone\|HostRun` |
 | `Start-HostRelay.ps1` | Optional local HTTP `POST /run` listener (loopback + token) |
-| `Invoke-HostRun.ps1` | Thin client for the local listener (`curl.exe` or `-UseInvokeWebRequest`) |
+| `Invoke-HostRun.ps1` | Thin `/run` client (also used by `-Target HostRun`) |
 | `Install-HostProfile.ps1` | Optional `$PROFILE` hook + `bin/` |
 | `host.profile.ps1` | PATH + secrets loader (never prints values) |
 | `secrets.env.example` | Placeholder keys only — copy to `secrets.env` |
 | `host.relay.json.example` | Documented listener defaults (no real token) |
 
 **Gitignored (do not commit):** `secrets.env`, `.secrets.env`, `host.relay.token`, `*.pem` / `*.pfx` / `*.p12` under this tree.
+
+## Shared flags
+
+| Flag | Local | Phone | HostRun |
+| --- | --- | --- | --- |
+| Task + remaining args / `-Command` | yes | yes | yes |
+| `-HostAddress` | — | required | default `127.0.0.1` |
+| `-Port` (`0` = auto) | — | auto **8765** | auto **8767** |
+| `-Token` | — | `RELAY_TOKEN` | `HOST_RELAY_TOKEN` then `RELAY_TOKEN` |
+| `-Cwd` | — | X-Cwd | X-Cwd |
+| `-Raw` | — | raw JSON | raw JSON |
+| `-CertPath` / `-ClientCert` / `-ClientKey` | — | yes | — |
+| `-UseInvokeWebRequest` | — | — | yes |
+| `-SkipProfile` | yes | — | — |
 
 ## Quick start (Local tasks)
 
@@ -44,7 +60,20 @@ Optional profile install:
 .\Invoke-RunTask.ps1 secrets-smoke
 ```
 
-## Local `/run` listener (PR2)
+## Phone (G8)
+
+Requires a-Shell relay on, cert + token on Windows — same as windows-relay README.
+
+```powershell
+$env:RELAY_TOKEN = "<token>"   # do not commit
+.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x demo
+.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x json-demo
+.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x sh 'echo hello'
+```
+
+Phone maps tasks to `run-task …` on device.
+
+## HostRun (local `/run` listener)
 
 Mirrors a-Shell relay contract:
 
@@ -62,13 +91,17 @@ cd C:\Users\Admin\Desktop\a-shell\scripts\windows-host
 $env:HOST_RELAY_TOKEN = "dev-only-local"   # or let Start-HostRelay mint one
 .\Start-HostRelay.ps1                      # http://127.0.0.1:8767/
 
-# Terminal B
+# Terminal B — unified CLI (preferred)
 $env:HOST_RELAY_TOKEN = "dev-only-local"
+.\Invoke-RunTask.ps1 -Target HostRun sh 'echo hello'
+.\Invoke-RunTask.ps1 -Target HostRun demo
+.\Invoke-RunTask.ps1 -Target HostRun json-demo -Raw
+# or thin client / curl.exe directly:
 .\Invoke-HostRun.ps1 -Command "echo hello"
-.\Invoke-HostRun.ps1 -Command "echo hello" -Raw
-# or curl.exe (not the PowerShell curl alias):
 curl.exe -sS -H "X-Token: $env:HOST_RELAY_TOKEN" --data-binary "echo hello" http://127.0.0.1:8767/run
 ```
+
+`-Target HostRun sh '…'` posts the command as the `/run` body. Named tasks (`demo`, `json-demo`, …) post a Local `Invoke-RunTask.ps1` invocation through the listener so stdout contracts stay identical.
 
 If HttpListener returns access denied, reserve the URL once (elevated PowerShell):
 
@@ -85,19 +118,6 @@ netsh http add urlacl url=http://127.0.0.1:8767/ user=$env:USERNAME
 
 Port **8767** is the host default so it does not collide with phone a-Shell **8765** / mini **8766**.
 
-## Dual mode (Phone)
-
-Requires a-Shell relay on (G8), cert + token on Windows — same as windows-relay README.
-
-```powershell
-$env:RELAY_TOKEN = "<token>"   # do not commit
-.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x demo
-.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x json-demo
-.\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.x.x sh 'echo hello'
-```
-
-Phone maps tasks to `run-task …` on device. Pass `-CertPath`, `-Port`, `-Token`, `-Cwd`, `-ClientCert`/`-ClientKey` through as needed.
-
 ## Task contract
 
 | Task | Local stdout | Notes |
@@ -105,16 +125,16 @@ Phone maps tasks to `run-task …` on device. Pass `-CertPath`, `-Port`, `-Token
 | `demo` | `a-Shell windows-host demo OK` | |
 | `json-demo` | one `{…}` JSON line | `ok`, `task`, `source=windows-host` |
 | `secrets-smoke` | one `{…}` JSON line | **presence only** for known keys — never values |
-| `health` | OK/MISS/INFO lines | host tools + profile/secrets files |
+| `health` | OK/MISS/INFO lines | host tools + profile/secrets + HostRun scripts |
 | `sh <cmd>` | command stdout | exit code of command (`cmd.exe /c`) |
 
-## Local vs Phone vs local `/run`
+## Local vs Phone vs HostRun
 
-| | Local tasks | Phone | Local `/run` |
+| | Local | Phone | HostRun |
 | --- | --- | --- | --- |
-| Runs on | Windows | iPhone a-Shell via relay | Windows |
-| Entry | `Invoke-RunTask.ps1` | G8 HTTPS + cert | HTTP loopback listener |
-| Contract | bootstrap task names | relay JSON | same relay JSON |
+| Runs on | Windows (in-process) | iPhone a-Shell via relay | Windows via local `/run` |
+| Entry | `Invoke-RunTask.ps1` | same + G8 HTTPS | same + `Start-HostRelay.ps1` |
+| Contract | bootstrap task names | relay JSON / `run-task` | same relay JSON |
 | Needs phone | No | Yes | No |
 
 ## Safety

@@ -1,10 +1,18 @@
 ﻿<#
 .SYNOPSIS
-  Windows host run-task (bootstrap parity) with dual -Target Local|Phone.
+  Unified Windows-host CLI: Local run-task, Phone G8 relay, or local HostRun /run.
 
 .DESCRIPTION
-  Local: run demo/json-demo/secrets-smoke/health/sh on this Windows machine.
-  Phone: map the same task names to a-Shell via scripts/windows-relay/Invoke-AShellRelay.ps1.
+  Single entry for host terminal parity (PR4):
+
+  - Local   — run demo/json-demo/secrets-smoke/health/sh on this Windows machine
+  - Phone   — map the same task names to a-Shell via scripts/windows-relay/Invoke-AShellRelay.ps1
+  - HostRun — map tasks / raw sh to the local POST /run listener via Invoke-HostRun.ps1
+              (start the listener first with Start-HostRelay.ps1)
+
+  Shared flags across remote targets: -HostAddress, -Port, -Token, -Cwd, -Raw, -Command.
+  Phone-only: -CertPath, -ClientCert, -ClientKey.
+  HostRun-only: -UseInvokeWebRequest.
 
   JSON tasks emit one stdout line starting with '{' (stderr discarded for
   json-demo / secrets-smoke), matching scripts/bootstrap/run-task.sh.
@@ -13,34 +21,39 @@
   Task name: demo | json-demo | secrets-smoke | health | sh
 
 .PARAMETER Target
-  Local (default) or Phone (G8 relay).
+  Local (default), Phone (G8 relay), or HostRun (local /run listener). Alias: Host.
 
 .PARAMETER Command
-  Extra args for task sh (Local) or optional override command for Phone.
+  Extra args for task sh, or remaining task argv. Same name as Invoke-HostRun /
+  Invoke-AShellRelay (-Command).
 
 .PARAMETER HostAddress
-  Required for -Target Phone (iPhone LAN IP).
+  Phone: required (iPhone LAN IP).
+  HostRun: defaults to 127.0.0.1.
 
 .PARAMETER Port
-  Relay port (default 8765).
+  0 = auto (Phone 8765, HostRun 8767). Explicit values always win.
 
 .PARAMETER CertPath
   Path to .relay-cert.pem for Phone target.
 
 .PARAMETER Token
-  Relay token; falls back to $env:RELAY_TOKEN.
+  X-Token. Falls back to $env:RELAY_TOKEN; HostRun also tries $env:HOST_RELAY_TOKEN.
 
 .PARAMETER Cwd
-  Optional X-Cwd for Phone target.
+  Optional X-Cwd for Phone / HostRun.
 
 .PARAMETER ClientCert
-  Optional mTLS client cert PEM.
+  Optional mTLS client cert PEM (Phone).
 
 .PARAMETER ClientKey
-  Optional mTLS client key PEM.
+  Optional mTLS client key PEM (Phone).
 
 .PARAMETER Raw
-  For Phone: pass -Raw through to Invoke-AShellRelay.
+  For Phone / HostRun: print raw relay JSON instead of formatting.
+
+.PARAMETER UseInvokeWebRequest
+  HostRun: prefer Invoke-WebRequest over curl.exe.
 
 .PARAMETER SkipProfile
   Do not auto-load host.profile.ps1 before Local tasks.
@@ -53,6 +66,12 @@
 
 .EXAMPLE
   .\Invoke-RunTask.ps1 -Target Phone -HostAddress 192.168.1.20 demo
+
+.EXAMPLE
+  # Terminal A: .\Start-HostRelay.ps1
+  # Terminal B:
+  .\Invoke-RunTask.ps1 -Target HostRun sh 'echo hello'
+  .\Invoke-RunTask.ps1 -Target HostRun demo
 #>
 [CmdletBinding()]
 param(
@@ -61,19 +80,20 @@ param(
     [string]$Task = "demo",
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
+    [Alias("CommandLine")]
     [string[]]$Command = @(),
 
-    [ValidateSet("Local", "Phone")]
+    [ValidateSet("Local", "Phone", "HostRun", "Host")]
     [string]$Target = "Local",
 
-    [string]$HostAddress,
+    [string]$HostAddress = "",
 
-    [ValidateRange(1, 65535)]
-    [int]$Port = 8765,
+    [ValidateRange(0, 65535)]
+    [int]$Port = 0,
 
     [string]$CertPath = "",
 
-    [string]$Token = $env:RELAY_TOKEN,
+    [string]$Token = "",
 
     [string]$Cwd,
 
@@ -83,6 +103,8 @@ param(
 
     [switch]$Raw,
 
+    [switch]$UseInvokeWebRequest,
+
     [switch]$SkipProfile
 )
 
@@ -91,6 +113,39 @@ $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
 $relayInvoke = Join-Path (Split-Path $root -Parent) "windows-relay\Invoke-AShellRelay.ps1"
+$hostRunInvoke = Join-Path $root "Invoke-HostRun.ps1"
+
+if ($Target -eq "Host") { $Target = "HostRun" }
+
+function Resolve-SharedToken {
+    if (-not [string]::IsNullOrWhiteSpace($Token)) { return $Token.Trim() }
+    if ($Target -eq "HostRun" -and -not [string]::IsNullOrWhiteSpace($env:HOST_RELAY_TOKEN)) {
+        return $env:HOST_RELAY_TOKEN.Trim()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:RELAY_TOKEN)) {
+        return $env:RELAY_TOKEN.Trim()
+    }
+    return ""
+}
+
+function Resolve-TargetPort {
+    if ($Port -ne 0) { return $Port }
+    switch ($Target) {
+        "HostRun" { return 8767 }
+        "Phone" { return 8765 }
+        default { return 8765 }
+    }
+}
+
+function Resolve-TargetHostAddress {
+    if (-not [string]::IsNullOrWhiteSpace($HostAddress)) {
+        return $HostAddress.Trim()
+    }
+    if ($Target -eq "HostRun") {
+        return "127.0.0.1"
+    }
+    return ""
+}
 
 function Import-HostProfileIfNeeded {
     if ($SkipProfile) { return }
@@ -113,22 +168,29 @@ function Invoke-PhoneRelay {
     if (-not (Test-Path -LiteralPath $relayInvoke)) {
         throw "Invoke-AShellRelay.ps1 not found at $relayInvoke"
     }
-    if ([string]::IsNullOrWhiteSpace($HostAddress)) {
+    $addr = Resolve-TargetHostAddress
+    if ([string]::IsNullOrWhiteSpace($addr)) {
         throw "Phone target requires -HostAddress (iPhone LAN IP)."
     }
-    if ([string]::IsNullOrWhiteSpace($CertPath)) {
-        $CertPath = Join-Path (Split-Path $relayInvoke -Parent) ".relay-cert.pem"
-        if (-not (Test-Path -LiteralPath $CertPath)) {
-            $CertPath = ".\.relay-cert.pem"
+    $resolvedToken = Resolve-SharedToken
+    if ([string]::IsNullOrWhiteSpace($resolvedToken)) {
+        throw "Token missing. Pass -Token or set RELAY_TOKEN."
+    }
+    $resolvedPort = Resolve-TargetPort
+    $resolvedCert = $CertPath
+    if ([string]::IsNullOrWhiteSpace($resolvedCert)) {
+        $resolvedCert = Join-Path (Split-Path $relayInvoke -Parent) ".relay-cert.pem"
+        if (-not (Test-Path -LiteralPath $resolvedCert)) {
+            $resolvedCert = ".\.relay-cert.pem"
         }
     }
 
     $splat = @{
         Command     = $RelayCommand
-        HostAddress = $HostAddress
-        Port        = $Port
-        CertPath    = $CertPath
-        Token       = $Token
+        HostAddress = $addr
+        Port        = $resolvedPort
+        CertPath    = $resolvedCert
+        Token       = $resolvedToken
     }
     if ($Cwd) { $splat.Cwd = $Cwd }
     if ($ClientCert) { $splat.ClientCert = $ClientCert }
@@ -136,6 +198,33 @@ function Invoke-PhoneRelay {
     if ($Raw) { $splat.Raw = $true }
 
     & $relayInvoke @splat
+    exit $LASTEXITCODE
+}
+
+function Invoke-LocalHostRun {
+    param([Parameter(Mandatory = $true)][string]$RunCommand)
+
+    if (-not (Test-Path -LiteralPath $hostRunInvoke)) {
+        throw "Invoke-HostRun.ps1 not found at $hostRunInvoke. Is Start-HostRelay.ps1 available?"
+    }
+    $addr = Resolve-TargetHostAddress
+    $resolvedToken = Resolve-SharedToken
+    if ([string]::IsNullOrWhiteSpace($resolvedToken)) {
+        throw "Token missing. Pass -Token or set HOST_RELAY_TOKEN / RELAY_TOKEN (printed by Start-HostRelay.ps1)."
+    }
+    $resolvedPort = Resolve-TargetPort
+
+    $splat = @{
+        Command     = $RunCommand
+        HostAddress = $addr
+        Port        = $resolvedPort
+        Token       = $resolvedToken
+    }
+    if ($Cwd) { $splat.Cwd = $Cwd }
+    if ($Raw) { $splat.Raw = $true }
+    if ($UseInvokeWebRequest) { $splat.UseInvokeWebRequest = $true }
+
+    & $hostRunInvoke @splat
     exit $LASTEXITCODE
 }
 
@@ -157,6 +246,37 @@ function Get-PhoneTaskCommand {
             return "run-task sh '$escaped'"
         }
         default { throw "Unknown task for Phone: $Name" }
+    }
+}
+
+function Get-HostRunTaskCommand {
+    param([string]$Name, [string]$Extra)
+
+    switch ($Name) {
+        { $_ -in @("sh", "shell") } {
+            if ([string]::IsNullOrWhiteSpace($Extra)) {
+                throw "HostRun sh requires a command, e.g. -Target HostRun sh 'echo hello'"
+            }
+            return $Extra
+        }
+        "demo" {
+            # Reuse Local task implementation through the /run listener (cmd.exe /c body).
+            $scriptPath = Join-Path $root "Invoke-RunTask.ps1"
+            return ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Target Local demo' -f $scriptPath)
+        }
+        { $_ -in @("json-demo", "echo-json") } {
+            $scriptPath = Join-Path $root "Invoke-RunTask.ps1"
+            return ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Target Local json-demo' -f $scriptPath)
+        }
+        "secrets-smoke" {
+            $scriptPath = Join-Path $root "Invoke-RunTask.ps1"
+            return ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Target Local secrets-smoke' -f $scriptPath)
+        }
+        "health" {
+            $scriptPath = Join-Path $root "Invoke-RunTask.ps1"
+            return ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Target Local health' -f $scriptPath)
+        }
+        default { throw "Unknown task for HostRun: $Name" }
     }
 }
 
@@ -192,7 +312,8 @@ function Invoke-LocalTask {
                 "TELEGRAM_TOKEN",
                 "OPENAI_API_KEY",
                 "GITHUB_TOKEN",
-                "RELAY_TOKEN"
+                "RELAY_TOKEN",
+                "HOST_RELAY_TOKEN"
             )
             $keyMap = [ordered]@{}
             foreach ($k in $known) {
@@ -262,6 +383,19 @@ function Invoke-LocalTask {
             } else {
                 Write-Output "INFO windows-relay missing (Phone target)"
             }
+            if (Test-Path -LiteralPath $hostRunInvoke) {
+                Write-Output "OK   Invoke-HostRun.ps1"
+            } else {
+                Write-Output "MISS Invoke-HostRun.ps1"
+                $healthFail = 1
+            }
+            $startRelay = Join-Path $root "Start-HostRelay.ps1"
+            if (Test-Path -LiteralPath $startRelay) {
+                Write-Output "OK   Start-HostRelay.ps1"
+            } else {
+                Write-Output "MISS Start-HostRelay.ps1"
+                $healthFail = 1
+            }
 
             if ($healthFail -eq 0) {
                 Write-Output "READY windows-host"
@@ -305,6 +439,11 @@ if ($Task -eq "shell") { $Task = "sh" }
 if ($Target -eq "Phone") {
     $phoneCmd = Get-PhoneTaskCommand -Name $Task -Extra (Get-CommandText)
     Invoke-PhoneRelay -RelayCommand $phoneCmd
+}
+
+if ($Target -eq "HostRun") {
+    $hostCmd = Get-HostRunTaskCommand -Name $Task -Extra (Get-CommandText)
+    Invoke-LocalHostRun -RunCommand $hostCmd
 }
 
 $script:TaskExitCode = 0
