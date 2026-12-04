@@ -95,6 +95,16 @@ scripts/windows-relay/*-key.pem
 scripts/windows-relay/client-cert.pem
 scripts/windows-relay/client-key.pem
 
+# Server host (POSIX) local secrets and certs (never commit real tokens)
+scripts/server-host/secrets.env
+scripts/server-host/.secrets.env
+scripts/server-host/host.relay.token
+scripts/server-host/.host-relay-token
+scripts/server-host/host.relay.json
+scripts/server-host/**/*.pem
+scripts/server-host/**/*.pfx
+scripts/server-host/**/*.p12
+
 # Locally built Codex and Herdr XCFrameworks
 /codex/codex.xcframework/
 /Herdr/Herdr.xcframework/
