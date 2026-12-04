@@ -1,0 +1,38 @@
+[
+  {
+    "Name": "a-Shell Local demo",
+    "Target": "Local",
+    "Task": "demo",
+    "Command": ""
+  },
+  {
+    "Name": "a-Shell Local json-demo",
+    "Target": "Local",
+    "Task": "json-demo",
+    "Command": ""
+  },
+  {
+    "Name": "a-Shell Local health",
+    "Target": "Local",
+    "Task": "health",
+    "Command": ""
+  },
+  {
+    "Name": "a-Shell Local echo hello",
+    "Target": "Local",
+    "Task": "sh",
+    "Command": "echo hello"
+  },
+  {
+    "Name": "a-Shell HostRun demo",
+    "Target": "HostRun",
+    "Task": "demo",
+    "Command": ""
+  },
+  {
+    "Name": "a-Shell Phone demo",
+    "Target": "Phone",
+    "Task": "demo",
+    "Command": ""
+  }
+]

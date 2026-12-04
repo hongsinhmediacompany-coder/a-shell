@@ -19,6 +19,9 @@ Linux/server POSIX port: [`../server-host/README.md`](../server-host/README.md).
 | File | Role |
 | --- | --- |
 | `Invoke-RunTask.ps1` | **Unified CLI** — `-Target Local\|Phone\|HostRun` |
+| `Launch-RunTask.cmd` | Shortcuts-like **cmd** wrapper (Start Menu / double-click) |
+| `Register-StartMenuShortcut.ps1` | Pin preset tasks to Start Menu Programs |
+| `launcher.presets.example.json` | Example preset list for the register script |
 | `Start-HostRelay.ps1` | Optional local HTTP `POST /run` listener (loopback + token) |
 | `Invoke-HostRun.ps1` | Thin `/run` client (also used by `-Target HostRun`) |
 | `Install-HostProfile.ps1` | Optional `$PROFILE` hook + `bin/` |
@@ -27,6 +30,46 @@ Linux/server POSIX port: [`../server-host/README.md`](../server-host/README.md).
 | `host.relay.json.example` | Documented listener defaults (no real token) |
 
 **Gitignored (do not commit):** `secrets.env`, `.secrets.env`, `host.relay.token`, `*.pem` / `*.pfx` / `*.p12` under this tree.
+
+## Shortcuts-like launcher (Windows)
+
+iOS Shortcuts “Execute Command” becomes a **Start Menu / `.cmd`** pin that runs the same `Invoke-RunTask` tasks:
+
+```text
+Launch-RunTask.cmd [Local|Phone|HostRun] <task> [extra…]
+```
+
+```bat
+cd /d C:\Users\Admin\Desktop\a-shell\scripts\windows-host
+Launch-RunTask.cmd demo
+Launch-RunTask.cmd Local json-demo
+Launch-RunTask.cmd HostRun health
+Launch-RunTask.cmd Local sh "echo hello"
+```
+
+Phone / HostRun from cmd (no secrets in the shortcut — use env):
+
+```bat
+set ASHELL_HOST=192.168.1.20
+set ASHELL_TOKEN=<token>
+Launch-RunTask.cmd Phone demo
+```
+
+Optional env: `ASHELL_TARGET`, `ASHELL_HOST`, `ASHELL_PORT`, `ASHELL_TOKEN`, `ASHELL_CERT`, `ASHELL_CLIENT_CERT`, `ASHELL_CLIENT_KEY`, `ASHELL_CWD`, `ASHELL_RAW=1`.
+
+Register Start Menu presets (Programs → **a-Shell Host**):
+
+```powershell
+cd C:\Users\Admin\Desktop\a-shell\scripts\windows-host
+.\Register-StartMenuShortcut.ps1 -AllDefaults
+# or custom JSON (copy launcher.presets.example.json → your file; no secrets):
+.\Register-StartMenuShortcut.ps1 -PresetFile .\launcher.presets.example.json
+.\Register-StartMenuShortcut.ps1 -Name "Local echo" -Target Local -Task sh -Command "echo hello"
+# remove:
+.\Register-StartMenuShortcut.ps1 -AllDefaults -Unregister
+```
+
+Phone / HostRun shortcuts still need `ASHELL_HOST` + token in the user environment (or `secrets.env` via profile). Do not bake tokens into `.lnk` arguments.
 
 ## Shared flags
 
